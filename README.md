@@ -2,19 +2,40 @@
 
 把 Windows 游戏、音乐和视频中的多声道声音送到 HD820，再通过六根 RCA 线连接功放和 5.1 音箱。提供六声道实时电平、低音补充、FPS 模式、登录自启和托盘后台运行。
 
-**Windows 10 / 11 x64 · v3.4.0 · MIT**
+**Windows 10 / 11 x64 · v3.5.0 · MIT**
 
-[下载程序包](https://github.com/MoriAss/hd820-5.1-assistant/releases/download/v3.4.0/hd820-5.1-assistant-v3.4.0-windows-x64.zip) · [下载页与更新说明](https://github.com/MoriAss/hd820-5.1-assistant/releases/tag/v3.4.0) · [遇到问题](#遇到问题先查这里)
+**[下载 Windows x64 程序包](https://github.com/MoriAss/hd820-5.1-assistant/releases/download/v3.5.0/hd820-5.1-assistant-v3.5.0-windows-x64.zip)** · [更新说明与源码](https://github.com/MoriAss/hd820-5.1-assistant/releases/tag/v3.5.0) · [SHA-256 校验文件](https://github.com/MoriAss/hd820-5.1-assistant/releases/download/v3.5.0/hd820-5.1-assistant-v3.5.0-SHA256SUMS.txt)
 
-v3.4.0 增加无声检查、配置备份与恢复，并减少音频处理的临时内存分配；[查看优化记录](docs/OPTIMIZATION-3.4.0.md)。
+首次使用请完整解压 ZIP，打开 `开始使用.html`。FFmpeg 和 Voicemeeter 需要另行准备，下载入口见下方软件列表。
 
-第一次使用，按下面顺序做。程序包已经编译好，不需要 Python、Visual Studio 或自己编译。**下载名字带 `windows-x64.zip` 的文件**；下载页自动生成的 `Source code` 是源码，不是可直接运行的程序。
+[从旧版升级](#从旧版升级) · [换 USB 口或断线](#换-usb-口或断线) · [遇到问题](#遇到问题先查这里) · [连接与缓冲机制](docs/ARCHITECTURE.md)
+
+## 从旧版升级
+
+1. 如果旧版开启了登录自启，先关闭该选项。右键托盘图标，选择“退出并恢复输出”。保留旧版目录，便于回退。
+2. 把新版解压到固定的新目录。要沿用同一台电脑的偏好，可在首次启动前复制旧版的 `bass-settings.txt`。若有 `approved-outputs.txt`，也可一起复制。不要复制 `routing-before.xml` 或日志，也不要使用他人的端口记录。
+3. 确认 `ffmpeg.exe` 仍然可用。可将它放在新程序旁边，或在核实路径有效后沿用 `ffmpeg-path.txt`。
+4. 打开新版，核对标题栏版本和数字输出，点击“无声检查”。如果旧端口已离线且还没有端口记录，请手动选择正确的 HD820 数字输出。启动成功后，按需重新开启登录自启并更新桌面快捷方式。
+
+## 换 USB 口或断线
+
+- **用过的端口**　播放期间如果声卡断开，把 HD820 重新接到已确认的 USB 口。程序会释放旧连接，等待数字输出稳定后恢复 5.1。无需反复点击启动。
+- **第一次用的端口**　如果出现“待确认”，核对接线和设备编号，点 **确认新端口**。确认后才尝试连接，成功后记住该端口。编号是 Windows 端点 ID 的末八位，同型号设备之间仍需核对实物。
+- **两台相似设备同时在线**　原端口缺失时，若有多个同型号候选，请从“HD820 输出”中手动选择。切勿选择普通扬声器、耳机、显示器或其他设备的数字输出。
+- **想改用耳机**　点“取消等待”或“停止并恢复输出”。等待期间手动选了别的默认设备，助手会保留你的选择。如果启动前默认设备已经是 Voicemeeter，停止后仍会保留它，此时可从 Windows 任务栏选耳机。
+- **反复失败**　两分钟内最多自动尝试三次。达到上限后，检查 USB 线、供电及独占播放软件，再点“刷新设备”和“启动游戏 5.1”。逐声道测试、手动停止和退出均不会自行重开。
+
+<img src="docs/assets/confirm-port.png" alt="助手显示待确认时，核实 USB 数字输出后点确认新端口" width="714">
+
+*图中为演示编号。助手只记住已确认的数字输出，不会仅凭 USB PnP Sound Device 的通用名称发送 AC3。*
+
+首次安装请按下方步骤接线并配置软件。
 
 ## 先确认你有这些东西
 
 | 需要什么 | 怎么确认 |
 | --- | --- |
-| Windows 10 / 11，64 位电脑 | 设置 → 系统 → 系统信息/关于，查看系统类型。目前完整实机验证在 Windows 11 上完成。 |
+| Windows 10 / 11，64 位电脑 | 设置 → 系统 → 系统信息/关于，查看系统类型。本次使用 Windows 11 验证。 |
 | HD820 / HD820Pro，USB 连接电脑 | Windows 能找到它的 USB **数字输出**，且设备支持通过该接口接收 AC3。不同固件不保证兼容。 |
 | 有六路模拟输入的功放，或兼容的有源 5.1 音箱 | 接口通常标有 FL、FR、C、SW/LFE、SL/SR 或 SURROUND L/R。 |
 | 六根 RCA 线及对应音箱 | 电脑到 HD820 用 USB；HD820 到功放用六根线，每根对应一个声道。 |
@@ -44,7 +65,7 @@ HD820 按对应型号手册切到 **USB-PC 电脑输入**和 **5.1 输出**；US
 
 | 软件 | 下载入口 | 选哪个、做什么 |
 | --- | --- | --- |
-| 本助手 | [直接下载 v3.4.0 程序包](https://github.com/MoriAss/hd820-5.1-assistant/releases/download/v3.4.0/hd820-5.1-assistant-v3.4.0-windows-x64.zip) | 全部解压到固定文件夹，例如 `D:\HD820助手`。以后登录自启会用这个位置。 |
+| 本助手 | [下载 v3.5.0 程序包](https://github.com/MoriAss/hd820-5.1-assistant/releases/download/v3.5.0/hd820-5.1-assistant-v3.5.0-windows-x64.zip) | 完整解压到固定目录，保留所有相邻文件。设置自启后请勿单独移动 EXE。 |
 | Voicemeeter | [VB-Audio 官方下载页](https://vb-audio.com/Voicemeeter/) | 下载 **Voicemeeter 标准版 / Basic**，提供多声道虚拟入口。不要误下成单独的 VB-CABLE。已有可用的多声道 VAIO 入口可以先沿用。 |
 | FFmpeg | [下载 essentials ZIP](https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip) · [Gyan 下载页](https://www.gyan.dev/ffmpeg/builds/) · [FFmpeg 官方入口](https://ffmpeg.org/download.html) | 选 `ffmpeg-release-essentials.zip`，解压后找 `bin\ffmpeg.exe`。Gyan提供Windows构建，FFmpeg负责实时编码AC3。 |
 | .NET Framework | [微软 .NET Framework 4.8.1 页面](https://dotnet.microsoft.com/en-us/download/dotnet-framework/net481) | Windows 10/11通常已有兼容运行库，**先不用装**。提示缺少时查看系统要求，选 **Runtime**，不需要Developer Pack，也不是.NET 8/9。 |
@@ -106,9 +127,9 @@ D:\HD820助手\
 
 双击 `HD820游戏5.1助手.exe`，先暂停游戏或音乐，把功放音量调低。
 
-<img src="docs/assets/assistant-panel.png" alt="v3.4.0界面：上方选择游戏入口和HD820输出，中间调音量并看六声道电平，下方启动或测试" width="860">
+<img src="docs/assets/assistant-panel.png" alt="v3.5.0 界面：上方选择游戏入口和HD820输出，中间调音量并看六声道电平，下方启动或测试" width="860">
 
-*界面示意由v3.4.0实际控件渲染，设备项及电平是演示数据，没有播放测试音。图中音量与开关不是你的必选值。*
+*界面示意由 v3.5.0 实际控件渲染，设备项及电平是演示数据，没有播放测试音。图中音量与开关不是你的必选值。*
 
 | 界面位置 | 怎么选 |
 | --- | --- |
@@ -164,18 +185,19 @@ D:\HD820助手\
 | 找不到FFmpeg | `ffmpeg.exe`是否和助手EXE在一起？是否有指向旧位置的`ffmpeg-path.txt`？ |
 | “游戏入口”为空 | Voicemeeter安装后是否重启？选的是播放端Input吗？是否5.1、48000Hz？ |
 | “HD820输出”为空 | 检查USB、供电、厂商驱动和Windows数字输出。不要用其他USB声卡代替。 |
+| 0x80004005 或 0x88890004 | 可能是 USB 断线或设备 ID 失效。先看上方[换 USB 口或断线](#换-usb-口或断线)，请勿反复开关驱动。 |
 | 输出被占用或不支持 | 关闭占用HD820输出的PotPlayer直通、播放器或其他音频软件再试。仍失败时记录完整错误；设备/固件可能不支持该独占AC3格式。 |
 | 六根柱子都不动 | 应用是否正在播放、是否静音、是否指定了别的输出？选默认/Voicemeeter Input并重新打开应用。 |
 | 只有前两根柱子动 | 当前输入是立体声。检查游戏环绕选项或播放器音轨；助手不自动把所有立体声变成独立5.1。 |
 | 柱子动，音箱不响 | 检查HD820的USB-PC/5.1模式、功放多声道模拟输入、RCA、静音和音量，再逐声道测试。 |
 | 低音炮不响 | 先测低音声道。内容可能没有LFE；想补充主声道低频时可开启“补充低音”，逐步调节。 |
 | 声道位置错 | 按两端接口标记核对RCA，不要用软件音量掩盖接线错误。 |
-| 延迟大或偶尔卡顿 | 确认FPS模式，记录发生时刻、应用、模式和欠载/丢包计数，写进[Issue](https://github.com/MoriAss/hd820-5.1-assistant/issues)。不要直接上传含私人路径的全部日志。 |
+| 延迟大或偶尔卡顿 | 记录时间、应用、当前模式和计数变化。FPS 抗抖动会在调度变慢时临时多交一些已编码数据给声卡。稳定后自动回到原来设置。 |
 | 关窗口后仍有声音 | 这是后台功能；使用托盘“退出并恢复输出”才能完全退出。 |
 
 ## 支持到什么程度
 
-已验证HD820 → 六路模拟RCA → 天龙AVR-1507 → 5.1音箱这条链路；本项目提供离线回归及六路编解码检查，具体结果见版本验证摘要。其他设备、固件和应用需要分别验证。
+早期版本曾通过 HD820、六路模拟 RCA 和天龙 AVR-1507 逐声道实听。本版的自动恢复用模拟端点测试，六声道使用真实 FFmpeg 离线编解码检查。音箱、功放和硬件端延迟仍需单独验收。
 
 输出为普通 **5.1 AC3，640kbps，有损编码**。AC3每帧在48kHz下为32ms，采集、排队、USB和硬件解码还会增加延迟。FPS模式不等于零延迟；本项目没有承诺消除所有卡顿，也没有完成端到端延迟测量。
 
@@ -198,7 +220,7 @@ python -m pip install -r .\tests\requirements.txt
 python .\tests\run_tests.py --ffmpeg C:\tools\ffmpeg\bin\ffmpeg.exe
 ```
 
-测试不打开物理音频输出。命令行参数见[开发者说明](docs/DEVELOPMENT.md)，另有[架构说明](docs/ARCHITECTURE.md)、[调试记录](docs/DEBUG-20261103.md)和[验证摘要](docs/VALIDATION-3.4.0.json)。
+测试不打开物理音频输出。命令行参数见[开发者说明](docs/DEVELOPMENT.md)，另有[架构说明](docs/ARCHITECTURE.md)和[本版验证摘要](docs/VALIDATION-3.5.0.json)。
 
 ## 开源协议
 

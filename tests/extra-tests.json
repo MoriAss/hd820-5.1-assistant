@@ -41,5 +41,15 @@
       "{src}/encoder/silence-ac3-640k.spdif",
       "guarded"
     ]
+  },
+  {
+    "file": "StabilityHarness.cs",
+    "main": "StabilityHarness",
+    "args": []
+  },
+  {
+    "file": "RecoveryIntegrationHarness.cs",
+    "main": "RecoveryIntegrationHarness",
+    "args": ["{src}/encoder/silence-ac3-640k.spdif", "{ffmpeg}"]
   }
 ]

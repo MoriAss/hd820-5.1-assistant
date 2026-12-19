@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.IO;
 using System.Runtime.InteropServices;
@@ -21,8 +20,22 @@ namespace Hd820GameBridge {
   long finalEncodedBursts;
   long finalFirstBurstMs,finalDroppedInputFrames;
   int finalMaxInputQueueBytes;
-  readonly object burstLock=new object();
-  readonly ConcurrentQueue<byte[]> bursts=new ConcurrentQueue<byte[]>();
+  readonly EncodedQueue bursts=new EncodedQueue();
+  readonly OutputReserve reserve=new OutputReserve();
+  readonly ProgressWatch progress=new ProgressWatch();
+  readonly object failureGate=new object();
+  public volatile LinkIssue Issue=LinkIssue.None;
+  internal string SourceId{get{return sourceId;}}
+  internal string OutputId{get{return outputId;}}
+  public string CapturePacing="等待初始化";
+  public long CaptureWakeTimeouts;
+  internal bool ReserveActive {get{return LowLatencyEnabled && reserve.Threshold>OutputReserve.NormalFrames;}}
+  internal LinkIssue CheckProgress(){
+   if(channelTest || stopping)return LinkIssue.None;
+   return progress.Observe(new PipelineSample(lifetime.ElapsedMilliseconds,Interlocked.Read(ref CapturedFrames),EncodedBursts,
+    Interlocked.Read(ref RenderedBursts),Interlocked.Read(ref DroppedBursts),Interlocked.Read(ref Underruns),DroppedInputFrames));
+  }
+  internal void ReportStall(LinkIssue issue){if(!stopping && issue!=LinkIssue.None)Fail(new TimeoutException(ProgressWatch.Description(issue)),issue);}
   readonly ManualResetEvent captureReady=new ManualResetEvent(false),outputReady=new ManualResetEvent(false);
   volatile bool stopping;
   Thread captureThread,outputThread;
@@ -51,7 +64,8 @@ namespace Hd820GameBridge {
   public long PaddingSamples,PaddingSumFrames,PaddingMinFrames=Int64.MaxValue,PaddingMaxFrames,OutputEmptyEvents;
   public double MeanPaddingMs {get{long samples=Interlocked.Read(ref PaddingSamples),sum=Interlocked.Read(ref PaddingSumFrames);return samples<=0?0:Math.Max(0,sum)/(double)samples/48.0;}}
   public double EncoderInputQueueMs {get{var current=encoder;return current==null?0:current.QueuedInputBytes/(24.0*48.0);}}
-  public string Error,SourceFormat,OutputInfo,CurrentTestChannel;
+  public volatile string Error;
+  public string SourceFormat,OutputInfo,CurrentTestChannel;
   public long CapturedFrames,RenderedBursts,DroppedBursts,InputOverflows,Underruns,Discontinuities;
   public string AuditBurstPath;
   FileStream audit;
@@ -62,14 +76,22 @@ namespace Hd820GameBridge {
   public long DroppedInputFrames {get{var current=encoder;return current==null?finalDroppedInputFrames:current.DroppedInputFrames;}}
   readonly object metricsGate=new object();
   readonly JavaScriptSerializer metricsSerializer=new JavaScriptSerializer();
-  public string MetricsJson(){lock(metricsGate){var current=encoder;double uptime=lifetime.Elapsed.TotalMilliseconds;long utc=DateTime.UtcNow.Ticks;return metricsSerializer.Serialize(new{UpdatedAt=DateTime.Now.ToString("o"),Running=Running,Error=Error,SourceFormat=SourceFormat,OutputInfo=OutputInfo,Gain=Gain,BassEnabled=BassEnabled,BassLevel=BassLevel,AddedBassPeak=bass.AddedBassPeak,OutputLfePeak=bass.OutputLfePeak,LastAddedBassPeak=bass.LastAddedBassPeak,LastOutputLfePeak=bass.LastOutputLfePeak,BassMixedFrames=bass.MixedFrames,BassClippedSamples=bass.ClippedSamples,LowLatencyEnabled=LowLatencyEnabled,OutputCapacityFrames=OutputCapacityFrames,CaptureCapacityFrames=CaptureCapacityFrames,MaxCapturePacketFrames=MaxCapturePacketFrames,OutputScheduler=OutputScheduler,CaptureScheduler=CaptureScheduler,ObservedMeanPaddingMs=MeanPaddingMs,ObservedMinPaddingMs=PaddingSamples==0?0:PaddingMinFrames/48.0,ObservedMaxPaddingMs=PaddingMaxFrames/48.0,PaddingSamples=PaddingSamples,OutputEmptyEvents=OutputEmptyEvents,EncoderInputQueueMs=EncoderInputQueueMs,EncoderMaxInputQueueMs=(current==null?finalMaxInputQueueBytes:current.MaxQueuedInputBytes)/(24.0*48.0),EncoderInFlightInputMs=current==null?0:current.InFlightInputFrames/48.0,DroppedInputFrames=DroppedInputFrames,InputOverflows=InputOverflows,PendingAc3Bursts=bursts.Count,EncoderFirstBurstMs=current==null?finalFirstBurstMs:current.FirstBurstElapsedMs,CapturedFrames=CapturedFrames,EncodedBursts=EncodedBursts,RenderedBursts=RenderedBursts,Underruns=Underruns,DroppedBursts=DroppedBursts,Discontinuities=Discontinuities,LateBurstWaits=Interlocked.Read(ref LateBurstWaits),EmergencyQueueDrops=Interlocked.Read(ref EmergencyQueueDrops),MaxCaptureGapMs=Interlocked.Read(ref MaxCaptureGapMs),MaxOutputGapMs=Interlocked.Read(ref MaxOutputGapMs),AcceptedPcmFrames=Interlocked.Read(ref acceptedPcmFrames),AudioBurstsRendered=Interlocked.Read(ref audioBurstsRendered),BufferedAudioMs=BufferedAudioMs,ClockCorrectionPpm=ClockCorrectionPpm,ClockTargetCorrectionPpm=synchronizer.TargetCorrectionPpm,FilteredBufferedAudioMs=synchronizer.FilteredBufferFrames/48.0,OutputPaddingMs=OutputPaddingFrames/48.0,MeterSnapshot=MeterSnapshot,CaptureLongGapEvents=Interlocked.Read(ref CaptureLongGapEvents),OutputLongGapEvents=Interlocked.Read(ref OutputLongGapEvents),LastCaptureGapMs=Interlocked.Read(ref LastCaptureGapMs),LastOutputGapMs=Interlocked.Read(ref LastOutputGapMs),LastCaptureGapUtcTicks=Interlocked.Read(ref LastCaptureGapUtcTicks),LastOutputGapUtcTicks=Interlocked.Read(ref LastOutputGapUtcTicks),OutputClockSnapshotMisses=Interlocked.Read(ref OutputClockSnapshotMisses),AudioUptimeMs=uptime,UtcElapsedMinusStopwatchMs=startedUtcTicks==0?0:(utc-Interlocked.Read(ref startedUtcTicks))/(double)TimeSpan.TicksPerMillisecond-uptime,GcGen0Collections=startAttempted?GC.CollectionCount(0)-startGc0:0,GcGen1Collections=startAttempted?GC.CollectionCount(1)-startGc1:0,GcGen2Collections=startAttempted?GC.CollectionCount(2)-startGc2:0});}}
+  public string MetricsJson(){lock(metricsGate){var current=encoder;double uptime=lifetime.Elapsed.TotalMilliseconds;long utc=DateTime.UtcNow.Ticks;return metricsSerializer.Serialize(new{UpdatedAt=DateTime.Now.ToString("o"),Running=Running,Error=Error,LinkIssue=Issue.ToString(),CapturePacing=CapturePacing,CaptureWakeTimeouts=Interlocked.Read(ref CaptureWakeTimeouts),ReserveActivations=Interlocked.Read(ref reserve.Activations),OutputRefillThresholdMs=reserve.Threshold/48.0,ImpairedWindows=progress.BadWindows,SourceFormat=SourceFormat,OutputInfo=OutputInfo,Gain=Gain,BassEnabled=BassEnabled,BassLevel=BassLevel,AddedBassPeak=bass.AddedBassPeak,OutputLfePeak=bass.OutputLfePeak,LastAddedBassPeak=bass.LastAddedBassPeak,LastOutputLfePeak=bass.LastOutputLfePeak,BassMixedFrames=bass.MixedFrames,BassClippedSamples=bass.ClippedSamples,LowLatencyEnabled=LowLatencyEnabled,OutputCapacityFrames=OutputCapacityFrames,CaptureCapacityFrames=CaptureCapacityFrames,MaxCapturePacketFrames=MaxCapturePacketFrames,OutputScheduler=OutputScheduler,CaptureScheduler=CaptureScheduler,ObservedMeanPaddingMs=MeanPaddingMs,ObservedMinPaddingMs=PaddingSamples==0?0:PaddingMinFrames/48.0,ObservedMaxPaddingMs=PaddingMaxFrames/48.0,PaddingSamples=PaddingSamples,OutputEmptyEvents=OutputEmptyEvents,EncoderInputQueueMs=EncoderInputQueueMs,EncoderMaxInputQueueMs=(current==null?finalMaxInputQueueBytes:current.MaxQueuedInputBytes)/(24.0*48.0),EncoderInFlightInputMs=current==null?0:current.InFlightInputFrames/48.0,DroppedInputFrames=DroppedInputFrames,InputOverflows=InputOverflows,PendingAc3Bursts=bursts.Count,EncoderFirstBurstMs=current==null?finalFirstBurstMs:current.FirstBurstElapsedMs,CapturedFrames=CapturedFrames,EncodedBursts=EncodedBursts,RenderedBursts=RenderedBursts,Underruns=Underruns,DroppedBursts=DroppedBursts,Discontinuities=Discontinuities,LateBurstWaits=Interlocked.Read(ref LateBurstWaits),EmergencyQueueDrops=Interlocked.Read(ref EmergencyQueueDrops),MaxCaptureGapMs=Interlocked.Read(ref MaxCaptureGapMs),MaxOutputGapMs=Interlocked.Read(ref MaxOutputGapMs),AcceptedPcmFrames=Interlocked.Read(ref acceptedPcmFrames),AudioBurstsRendered=Interlocked.Read(ref audioBurstsRendered),BufferedAudioMs=BufferedAudioMs,ClockCorrectionPpm=ClockCorrectionPpm,ClockTargetCorrectionPpm=synchronizer.TargetCorrectionPpm,FilteredBufferedAudioMs=synchronizer.FilteredBufferFrames/48.0,OutputPaddingMs=OutputPaddingFrames/48.0,MeterSnapshot=MeterSnapshot,CaptureLongGapEvents=Interlocked.Read(ref CaptureLongGapEvents),OutputLongGapEvents=Interlocked.Read(ref OutputLongGapEvents),LastCaptureGapMs=Interlocked.Read(ref LastCaptureGapMs),LastOutputGapMs=Interlocked.Read(ref LastOutputGapMs),LastCaptureGapUtcTicks=Interlocked.Read(ref LastCaptureGapUtcTicks),LastOutputGapUtcTicks=Interlocked.Read(ref LastOutputGapUtcTicks),OutputClockSnapshotMisses=Interlocked.Read(ref OutputClockSnapshotMisses),AudioUptimeMs=uptime,UtcElapsedMinusStopwatchMs=startedUtcTicks==0?0:(utc-Interlocked.Read(ref startedUtcTicks))/(double)TimeSpan.TicksPerMillisecond-uptime,GcGen0Collections=startAttempted?GC.CollectionCount(0)-startGc0:0,GcGen1Collections=startAttempted?GC.CollectionCount(1)-startGc1:0,GcGen2Collections=startAttempted?GC.CollectionCount(2)-startGc2:0});}}
   public event Action<string> Log;
   public BridgeEngine(string source,string output,string ffmpeg,byte[] silentBurst,bool test){sourceId=source;outputId=output;ffmpegPath=ffmpeg;silence=silentBurst;channelTest=test;ValidateBurst(silence);}
   public static void ValidateBurst(byte[] b){
    RealtimeAc3Encoder.ValidateBurst(b);
   }
   void Say(string s){var handler=Log;if(handler!=null)try{handler(s);}catch{}}
-  void Fail(Exception e){bool first=Interlocked.CompareExchange(ref Error,e.Message,null)==null;stopping=true;stopRequested.Set();captureReady.Set();outputReady.Set();if(first)Say("停止："+e.Message);}
+  void Fail(Exception e){Fail(e,AudioFault.Classify(e,true));}
+  void Fail(Exception e,LinkIssue issue){
+   lock(failureGate){
+    if(Error!=null || stopping)return;
+    Issue=issue;Error=e.Message;stopping=true;
+    stopRequested.Set();captureReady.Set();outputReady.Set();
+   }
+   Say("停止："+e.Message);
+  }
   public void Start(){Start(null);}
   static void CheckCancellation(WaitHandle cancellation){if(cancellation!=null && cancellation.WaitOne(0))throw new OperationCanceledException("已取消5.1连接。");}
   static void WaitUntilReady(WaitHandle ready,WaitHandle cancellation,string timeoutMessage){
@@ -98,8 +120,15 @@ namespace Hd820GameBridge {
    if(!String.IsNullOrEmpty(AuditBurstPath))audit=new FileStream(AuditBurstPath,FileMode.Create,FileAccess.Write,FileShare.Read);
    encoder=new RealtimeAc3Encoder(ffmpegPath,640,96);
    encoder.DropOldInputOnOverflow=LowLatencyEnabled;
-   encoder.BurstReady+=delegate(byte[] b){try{ValidateBurst(b);if(audit!=null)audit.Write(b,0,b.Length);lock(burstLock){int maximum=LowLatencyEnabled?4:8;while(bursts.Count>=maximum){byte[] old;if(bursts.TryDequeue(out old)){Interlocked.Increment(ref DroppedBursts);Interlocked.Increment(ref EmergencyQueueDrops);}else break;}bursts.Enqueue(b);}}catch(Exception e){Fail(e);}};
-   encoder.Error+=delegate(string error){if(!stopping)Fail(new InvalidOperationException("AC3编码器："+error));};encoder.Start();
+   encoder.BorrowedBurst=delegate(byte[] b){
+    if(stopping)return;
+    try{
+     if(audit!=null)audit.Write(b,0,b.Length);
+     int skipped=bursts.Push(b,LowLatencyEnabled);
+     if(skipped>0){Interlocked.Add(ref DroppedBursts,skipped);Interlocked.Add(ref EmergencyQueueDrops,skipped);}
+    }catch(Exception e){Fail(e);}
+   };
+   encoder.Error+=delegate(string error){if(!stopping)Fail(new InvalidOperationException("AC3编码器："+error),LinkIssue.Encoder);};encoder.Start();
    CheckStartupCancellation(cancellation);
    outputThread=new Thread(OutputLoop){IsBackground=true,Name="HD820 AC3 output",Priority=ThreadPriority.AboveNormal};outputThread.SetApartmentState(ApartmentState.STA);outputThread.Start();
    WaitForReady(outputReady,cancellation,"HD820输出初始化超时。");if(Error!=null)throw new InvalidOperationException(Error);
@@ -144,17 +173,19 @@ namespace Hd820GameBridge {
     AudioApi.Check(client.Start(),"开始HD820输出");Say(OutputInfo);outputReady.Set();
     bool haveEncodedAudio=false,wasEmpty=false,lastMode=LowLatencyEnabled,waitingForBurst=false;
     var outputWatch=Stopwatch.StartNew();long previousOutputPoll=0;
+    var scratch=new byte[RealtimeAc3Encoder.BurstBytes];
     while(!stopping){
-     long now=outputWatch.ElapsedMilliseconds;ObserveThreadGap(false,now-previousOutputPoll);previousOutputPoll=now;
+     long now=outputWatch.ElapsedMilliseconds;long gap=now-previousOutputPoll;ObserveThreadGap(false,gap);previousOutputPoll=now;
      uint padding;AudioApi.Check(client.GetCurrentPadding(out padding),"读取输出缓冲状态");
      PublishOutputClock(padding);
      if(padding>capacity)throw new InvalidOperationException("HD820缓冲状态无效。");
      if(lastMode!=LowLatencyEnabled){lastMode=LowLatencyEnabled;PaddingSamples=PaddingSumFrames=PaddingMaxFrames=OutputEmptyEvents=0;PaddingMinFrames=Int64.MaxValue;wasEmpty=false;}
      if(haveEncodedAudio){Interlocked.Increment(ref PaddingSamples);Interlocked.Add(ref PaddingSumFrames,padding);PaddingMinFrames=Math.Min(PaddingMinFrames,padding);PaddingMaxFrames=Math.Max(PaddingMaxFrames,padding);if(padding==0 && !wasEmpty)Interlocked.Increment(ref OutputEmptyEvents);wasEmpty=padding==0;}
      uint free=capacity-padding;
-     if(LowLatencyEnabled && padding>960){Thread.Sleep(2);continue;}
+     uint threshold=reserve.Update(now,gap,padding,capacity,LowLatencyEnabled,haveEncodedAudio);
+     if(LowLatencyEnabled && padding>threshold){Thread.Sleep(2);continue;}
      while(free>=1536 && !stopping){
-      byte[] b;bool found;lock(burstLock){found=bursts.TryDequeue(out b);}
+      byte[] b=scratch;bool found=bursts.TryTake(scratch);
       if(found){haveEncodedAudio=true;waitingForBurst=false;}
       else{
        // Keep the existing audio playing while a slightly late encoded frame arrives.
@@ -174,12 +205,23 @@ namespace Hd820GameBridge {
   static void WriteBurst(IAudioRenderClient render,byte[] b){ValidateBurst(b);IntPtr p;AudioApi.Check(render.GetBuffer(1536,out p),"取得AC3输出缓冲");try{Marshal.Copy(b,0,p,6144);}finally{AudioApi.Check(render.ReleaseBuffer(1536,0),"提交AC3输出帧");}}
   void CaptureLoop(){
    IMMDevice device=null;IAudioClient client=null,clock=null;IAudioCaptureClient capture=null;IAudioRenderClient clockRender=null;
+   AutoResetEvent wake=null;bool useEvents=false;int missed=0;
    var scheduler=new AudioScheduler();CaptureScheduler=scheduler.Status;Say("采集调度："+CaptureScheduler);
    try{
     device=AudioApi.Device(sourceId);client=AudioApi.Activate<IAudioClient>(device);IntPtr p;AudioApi.Check(client.GetMixFormat(out p),"读取游戏入口格式");AudioFormat format;
     try{format=AudioFormat.Read(p);if(format.Rate!=48000 || format.Channels<6 || format.Channels>8)throw new InvalidOperationException("游戏入口当前是"+format+"。请先在声音面板设为48kHz 5.1/7.1。");
      ChannelMapper.ConvertPacket(new byte[format.BlockAlign],1,format,1);
-     AudioApi.Check(client.Initialize(0,0x00020000,400000,0,p,IntPtr.Zero),"初始化游戏多声道采集");
+     // Event-driven loopback is supported by Windows 10 (1703+) and Windows 11.
+     // Keep a polling fallback for virtual drivers without usable notifications.
+     wake=new AutoResetEvent(false);
+     int hr=client.Initialize(0,0x00060000,400000,0,p,IntPtr.Zero);
+     if(hr>=0)hr=client.SetEventHandle(wake.SafeWaitHandle.DangerousGetHandle());
+     if(hr<0){
+      AudioApi.Release(client);client=null;
+      client=AudioApi.Activate<IAudioClient>(device);
+      AudioApi.Check(client.Initialize(0,0x00020000,400000,0,p,IntPtr.Zero),"初始化游戏多声道采集");
+      CapturePacing="轮询（事件初始化 0x"+unchecked((uint)hr).ToString("X8")+"）";
+     }else{useEvents=true;CapturePacing="WASAPI 事件";}
      // A silent shared-mode stream keeps the virtual endpoint clock alive even before a game launches.
      clock=AudioApi.Activate<IAudioClient>(device);AudioApi.Check(clock.Initialize(0,0,400000,0,p,IntPtr.Zero),"初始化虚拟入口时钟");
     }finally{Marshal.FreeCoTaskMem(p);}
@@ -191,7 +233,7 @@ namespace Hd820GameBridge {
     byte[] captureBytes=new byte[checked((int)CaptureCapacityFrames*format.BlockAlign)];
     float[] mappedSamples=new float[maximumSamples];
     float[] resampledSamples=new float[PcmClockSynchronizer.MaximumOutputSamples(maximumSamples)];
-    FillSilent(clockRender,clockCapacity);AudioApi.Check(client.Start(),"开始游戏入口采集");AudioApi.Check(clock.Start(),"开始虚拟入口时钟");Say("采集入口："+SourceFormat);captureReady.Set();
+    FillSilent(clockRender,clockCapacity);AudioApi.Check(client.Start(),"开始游戏入口采集");AudioApi.Check(clock.Start(),"开始虚拟入口时钟");Say("采集入口："+SourceFormat+" · "+CapturePacing);captureReady.Set();
     var watch=Stopwatch.StartNew();long lastPacket=0,previousCapturePoll=0;double lastControllerTime=0,controllerReadyAt=3;
     long lastInputDrops=0,lastBurstDrops=0,lastUnderruns=0;bool controllerMode=LowLatencyEnabled;
     while(!stopping){
@@ -223,16 +265,25 @@ namespace Hd820GameBridge {
         synchronizer.UpdateBuffer(buffered,LowLatencyEnabled?4608:7680,dt);
        int encodedSamples=synchronizer.Process(mappedSamples,sampleCount,resampledSamples);
        encoder.DropOldInputOnOverflow=LowLatencyEnabled;
-       if(!encoder.TryWritePooledSamples(resampledSamples,0,encodedSamples)){Interlocked.Increment(ref InputOverflows);throw new InvalidOperationException("编码器未及时接收音频，已停止以防延迟累积。");}
+       if(!encoder.TryWritePooledSamples(resampledSamples,0,encodedSamples)){
+        Interlocked.Increment(ref InputOverflows);
+        Fail(new InvalidOperationException("编码器未及时接收音频，已停止以防延迟累积。"),LinkIssue.Encoder);return;
+       }
        Interlocked.Add(ref acceptedPcmFrames,encodedSamples/6);
        Interlocked.Add(ref CapturedFrames,count);lastPacket=watch.ElapsedMilliseconds;
       }finally{AudioApi.Check(capture.ReleaseBuffer(count),"释放游戏采集缓冲");}
       AudioApi.Check(capture.GetNextPacketSize(out frames),"读取后续游戏音频包");
      }
-     if(watch.ElapsedMilliseconds-lastPacket>3000)throw new InvalidOperationException("虚拟入口没有音频时钟。请保留日志，暂用声道测试确认HD820输出。");
-     Thread.Sleep(2);
+     if(watch.ElapsedMilliseconds-lastPacket>3000)throw new TimeoutException("虚拟入口没有音频时钟。");
+     if(useEvents){
+      if(wake.WaitOne(15))missed=0;
+      else{
+       Interlocked.Increment(ref CaptureWakeTimeouts);
+       if(++missed>=3){useEvents=false;CapturePacing="轮询（事件连续超时）";Say("虚拟入口未及时通知，已恢复兼容轮询。");}
+      }
+     }else Thread.Sleep(2);
     }
-   }catch(Exception e){Fail(e);}finally{if(clock!=null)clock.Stop();if(client!=null)client.Stop();AudioApi.Release(clockRender);AudioApi.Release(capture);AudioApi.Release(clock);AudioApi.Release(client);AudioApi.Release(device);scheduler.Dispose();captureReady.Set();}
+   }catch(Exception e){Fail(e);}finally{if(clock!=null)clock.Stop();if(client!=null)client.Stop();AudioApi.Release(clockRender);AudioApi.Release(capture);AudioApi.Release(clock);AudioApi.Release(client);AudioApi.Release(device);if(wake!=null)wake.Dispose();scheduler.Dispose();captureReady.Set();}
   }
   static void FillSilent(IAudioRenderClient render,uint frames){if(frames==0)return;IntPtr p;AudioApi.Check(render.GetBuffer(frames,out p),"取得虚拟时钟缓冲");AudioApi.Check(render.ReleaseBuffer(frames,2),"提交虚拟时钟静音");}
   void TestLoop(){
@@ -265,7 +316,7 @@ namespace Hd820GameBridge {
    if(!captureStopped || !outputStopped)throw new TimeoutException("USB或虚拟声卡驱动未及时释放音频线程。请关闭助手后重开，暂不允许重复启动。");
    if(encoder!=null){encoder.Stop();finalEncodedBursts=encoder.BurstsProduced;finalFirstBurstMs=encoder.FirstBurstElapsedMs;finalDroppedInputFrames=encoder.DroppedInputFrames;finalMaxInputQueueBytes=encoder.MaxQueuedInputBytes;encoder.Dispose();encoder=null;}
    if(audit!=null){audit.Dispose();audit=null;}
-   byte[] pending;lock(burstLock){while(bursts.TryDequeue(out pending)){}}
+   bursts.Clear();
   }
   public void Dispose(){lock(stopGate){if(disposed)return;Stop();lock(lifecycleGate){disposed=true;captureReady.Dispose();outputReady.Dispose();startupFinished.Dispose();stopRequested.Dispose();}}}
   public static string DiagnoseOutput(string id){

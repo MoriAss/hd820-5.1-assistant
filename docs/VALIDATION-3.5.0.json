@@ -1,0 +1,129 @@
+{
+  "version": "3.5.0",
+  "platform": "Windows 11 x64",
+  "scope": "Local validation. Synthetic signal decoding and simulated device loss, not a physical unplug or acoustic speaker test.",
+  "runs": [
+    {
+      "started": "2026-12-19T05:49:54.614258+00:00",
+      "encoder": "n4.3.2-160-gfbb9368226",
+      "binarySha256": "73dbd936dc2905c3ce3d587c9ef1fa87b23522898defdcc9b86eb1700bf2a397",
+      "groupsPassed": [
+        "ChannelMapperHarness",
+        "ClockSynchronizerHarness",
+        "MeterHarness",
+        "EncoderHarness",
+        "BassManagerHarness",
+        "EncoderDropHarness",
+        "EncoderLifecycleHarness",
+        "StopAndCarrierHarness",
+        "TrayRestoreHarness",
+        "TrayLifecycleHarness",
+        "DeepAudioRegressionHarness",
+        "UiLifecycleHarness",
+        "EncoderPreambleHarness",
+        "ChannelConversionHarness",
+        "BufferAndPreflightHarness",
+        "AudioBufferHarness",
+        "UiOptimizationHarness",
+        "StopResponsivenessHarness",
+        "StabilityHarness",
+        "RecoveryIntegrationHarness"
+      ],
+      "sixChannelAssertionsPassed": 147,
+      "stabilityChecksPassed": 65,
+      "mockReconnectChecksPassed": 42,
+      "maxSimultaneousMockOutputs": 1
+    },
+    {
+      "started": "2026-12-19T05:51:25.985844+00:00",
+      "encoder": "9.0.2-essentials_build-www.gyan.dev",
+      "binarySha256": "73dbd936dc2905c3ce3d587c9ef1fa87b23522898defdcc9b86eb1700bf2a397",
+      "groupsPassed": [
+        "ChannelMapperHarness",
+        "ClockSynchronizerHarness",
+        "MeterHarness",
+        "EncoderHarness",
+        "BassManagerHarness",
+        "EncoderDropHarness",
+        "EncoderLifecycleHarness",
+        "StopAndCarrierHarness",
+        "TrayRestoreHarness",
+        "TrayLifecycleHarness",
+        "DeepAudioRegressionHarness",
+        "UiLifecycleHarness",
+        "EncoderPreambleHarness",
+        "ChannelConversionHarness",
+        "BufferAndPreflightHarness",
+        "AudioBufferHarness",
+        "UiOptimizationHarness",
+        "StopResponsivenessHarness",
+        "StabilityHarness",
+        "RecoveryIntegrationHarness"
+      ],
+      "sixChannelAssertionsPassed": 147,
+      "stabilityChecksPassed": 65,
+      "mockReconnectChecksPassed": 42,
+      "maxSimultaneousMockOutputs": 1
+    }
+  ],
+  "modelOnly": {
+    "scope": "Deterministic scheduling model only, not an acoustic test. 16 phases x 30 seconds each; 2ms nominal polling and periodic gaps.",
+    "traces": [
+      {
+        "GapMs": 0,
+        "Fixed": 0,
+        "Adaptive": 0
+      },
+      {
+        "GapMs": 12,
+        "Fixed": 0,
+        "Adaptive": 0
+      },
+      {
+        "GapMs": 16,
+        "Fixed": 0,
+        "Adaptive": 0
+      },
+      {
+        "GapMs": 20,
+        "Fixed": 0,
+        "Adaptive": 0
+      },
+      {
+        "GapMs": 24,
+        "Fixed": 234,
+        "Adaptive": 2
+      },
+      {
+        "GapMs": 28,
+        "Fixed": 468,
+        "Adaptive": 4
+      },
+      {
+        "GapMs": 32,
+        "Fixed": 702,
+        "Adaptive": 6
+      },
+      {
+        "GapMs": 36,
+        "Fixed": 936,
+        "Adaptive": 8
+      },
+      {
+        "GapMs": 40,
+        "Fixed": 1170,
+        "Adaptive": 10
+      },
+      {
+        "GapMs": 48,
+        "Fixed": 1637,
+        "Adaptive": 1637
+      },
+      {
+        "GapMs": 64,
+        "Fixed": 1863,
+        "Adaptive": 1863
+      }
+    ]
+  }
+}

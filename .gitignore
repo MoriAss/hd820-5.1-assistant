@@ -5,6 +5,7 @@
 **/logs/
 **/ffmpeg-path.txt
 **/bass-settings.txt
+**/approved-outputs.txt
 **/routing-before.xml
 **/*.tmp
 **/__pycache__/

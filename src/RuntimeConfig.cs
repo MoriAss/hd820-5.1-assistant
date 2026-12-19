@@ -26,6 +26,7 @@ namespace Hd820GameBridge {
   internal static bool IsSource(AudioEndpoint endpoint){return endpoint!=null && endpoint.State==1 && endpoint.Mix!=null && endpoint.Mix.Rate==48000 && ChannelMapper.IsSupportedLayout(endpoint.Mix) && (endpoint.Interface??"").IndexOf("Voicemeeter",StringComparison.OrdinalIgnoreCase)>=0;}
   internal static bool IsOutput(AudioEndpoint endpoint){
    if(endpoint==null || endpoint.State!=1)return false;
+   if(endpoint.FormFactor>=0 && endpoint.FormFactor!=7 && endpoint.FormFactor!=8)return false;
    string name=endpoint.Name??"",hardware=endpoint.Interface??"";
    bool digital=name.IndexOf("数字",StringComparison.OrdinalIgnoreCase)>=0 || name.IndexOf("Digital",StringComparison.OrdinalIgnoreCase)>=0 || name.IndexOf("S/PDIF",StringComparison.OrdinalIgnoreCase)>=0 || name.IndexOf("SPDIF",StringComparison.OrdinalIgnoreCase)>=0;
    return digital && (hardware.IndexOf("USB",StringComparison.OrdinalIgnoreCase)>=0 || hardware.IndexOf("HD820",StringComparison.OrdinalIgnoreCase)>=0);

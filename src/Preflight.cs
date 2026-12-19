@@ -68,9 +68,15 @@ namespace Hd820GameBridge {
      line(ok?"通过":haveValidSource?"提示":"需处理","虚拟播放端"+(i+1)+"："+(e.Mix==null?"格式不可读":e.Mix.ToString())+(ok?"":"。用作入口时需要5.1/48kHz（或支持的常规7.1），空间音效关闭。"));
     }
     string inputId=settings.Length>=6?settings[4]:null,outputId=settings.Length>=6?settings[5]:null;
-    var source=RuntimeConfig.Select(endpoints,true,inputId);var output=RuntimeConfig.Select(endpoints,false,outputId);
+    var source=RuntimeConfig.Select(endpoints,true,inputId);
+    ApprovedPorts ports;
+    try{ports=ApprovedPorts.Load(root);}catch(Exception){ports=new ApprovedPorts();line("提示","端口记录不可读，将仅按已明确保存的设备 ID 连接。");}
+    var choice=ports.Choose(endpoints,outputId);var output=choice.Target;
     line(source==null?"需处理":"通过",source==null?"尚未选定可用入口，请在助手中选择Voicemeeter Input。":"已选入口格式可用。");
-    line(output==null?"需处理":"待实测",output==null?"尚未明确选定可用HD820数字输出。请手动核实USB设备，并在助手下拉框选择。":"已保存的USB数字输出在线；名称不能证明AC3兼容，仍需低音量逐声道验收。");
+    if(choice.Proposal!=null)line("需确认","检测到同型号的新 USB 端口。请在助手中核实并点击「确认新端口」。");
+    else if(choice.Ambiguous || choice.Conflict)line("需确认","端口硬件信息有变化或存在多个同型号设备，请手动选择。");
+    else if(output==null)line("需处理","尚未选定可用的 HD820 数字输出。请检查 USB 连接并刷新设备。");
+    else line("待实测",choice.Alternate?"原端口离线，已找到此前确认过的同型号数字输出。启动成功后将更新端口。":"已选数字输出在线。检查未播放声音，音箱表现还需实听。");
     if(source!=null){bool active=AudioApi.DefaultId(1)==source.Id;line("提示",active?"当前系统媒体默认输出为已选虚拟入口。":"当前系统媒体默认输出不是已选虚拟入口；助手启动后才切换，应用也需使用默认设备或该入口。");}
    }catch(Exception e){line("需处理","设备或偏好读取失败（"+e.GetType().Name+"）。重新插拔后刷新；若配置损坏，请查看界面的恢复提示。");}
    try{line("提示",AppLifetime.StartupEnabled?"此程序位置的当前用户登录自启已开启。":"此程序位置的登录自启未开启（任务也可能指向另一个版本）。需要时在本版助手中启用。");}

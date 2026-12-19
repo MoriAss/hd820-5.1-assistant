@@ -14,9 +14,19 @@ internal static class EncoderHarness
         using (var output = File.Create(args[1]))
         using (var encoder = new RealtimeAc3Encoder(args[0]))
         {
+            var queue = new EncodedQueue();
+            var scratch = new byte[RealtimeAc3Encoder.BurstBytes];
+            byte[] previous = null;
+            encoder.BorrowedBurst = delegate(byte[] borrowed)
+            {
+                if (queue.Push(borrowed, true) != 0) throw new Exception("Unexpected ring overflow");
+            };
             encoder.BurstReady += delegate(byte[] burst)
             {
-                output.Write(burst, 0, burst.Length);
+                if (Object.ReferenceEquals(previous, burst) || !queue.TryTake(scratch)) throw new Exception("Incorrect burst ownership");
+                for(int i=0;i<scratch.Length;i++) if(scratch[i]!=burst[i]) throw new Exception("Borrowed output content mismatch");
+                previous=burst;
+                output.Write(scratch, 0, scratch.Length);
                 times.Add(encoder.FirstBurstElapsedMs);
             };
             encoder.Error += delegate(string message) { error = message; };

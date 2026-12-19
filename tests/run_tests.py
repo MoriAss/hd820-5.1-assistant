@@ -224,7 +224,7 @@ def main():
     output.mkdir(parents=True, exist_ok=False)
     report = {'startedAt': dt.datetime.now(dt.timezone.utc).isoformat(), 'status': 'running', 'tests': [],
               'limits': ['Offline only; hardware and speaker latency/continuity are not verified.',
-                         'UI fixtures do not call production Main, startup setter or audio Start.']}
+                         'No production Main or startup setter. RecoveryIntegrationHarness replaces physical endpoints and policy at compile time.']}
     ffmpeg = Path(a.ffmpeg).resolve()
     assembly = a.assembly.resolve() if a.assembly else output / 'app/HD820游戏5.1助手.exe'
     try:
@@ -262,8 +262,14 @@ def main():
             fixture_output.mkdir(exist_ok=True)
             exe = fixture_output / (Path(file).stem + '.exe')
             fixture = TESTS / (file if file.endswith('.cs') else file+'.cs')
+            inputs = SOURCES
+            if Path(file).stem == 'RecoveryIntegrationHarness':
+                # This fixture implements the endpoints and policy with in-memory fakes.
+                # The device and route backends must NOT be linked into this process.
+                inputs = [s for s in SOURCES if s.name not in ('WindowsAudio.cs', 'AudioPolicy.cs')]
+                assert len(inputs) == len(SOURCES)-2
             run([CSC,'/nologo','/optimize+','/platform:x64','/target:exe','/langversion:5','/codepage:65001',
-                 '/main:'+entry,'/out:'+str(exe), *('/r:'+r+'.dll' for r in REFS), *SOURCES, fixture])
+                 '/main:'+entry,'/out:'+str(exe), *('/r:'+r+'.dll' for r in REFS), *inputs, fixture])
             run_fixture(Path(file).stem, exe, args, fixture_output, output)
             report['tests'].append({'name':Path(file).stem, 'status':'passed', 'seconds':round(time.monotonic()-started,3)})
             print('PASS '+Path(file).stem, flush=True)

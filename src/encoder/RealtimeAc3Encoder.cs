@@ -65,6 +65,9 @@ namespace Hd820GameBridge
         public volatile bool DropOldInputOnOverflow = false;
 
         public event Action<byte[]> BurstReady;
+        // Synchronous bridge-only consumer. Data expires on return. The public
+        // event still receives an independently owned array for every frame.
+        internal Action<byte[]> BorrowedBurst;
         public event Action<string> Error;
 
         public RealtimeAc3Encoder(string ffmpegPath, int bitrateKbps = 640)
@@ -403,9 +406,9 @@ namespace Hd820GameBridge
             try
             {
                 Stream output = _process.StandardOutput.BaseStream;
+                var burst = new byte[BurstBytes];
                 while (true)
                 {
-                    var burst = new byte[BurstBytes];
                     int used = 0;
                     while (used < burst.Length)
                     {
@@ -423,8 +426,10 @@ namespace Hd820GameBridge
                     ValidateBurst(burst);
                     Interlocked.CompareExchange(ref _firstBurstElapsedMs, _elapsed.ElapsedMilliseconds, -1);
                     Interlocked.Increment(ref _burstsProduced);
+                    Action<byte[]> borrowed = BorrowedBurst;
+                    if (borrowed != null) borrowed(burst);
                     Action<byte[]> handler = BurstReady;
-                    if (handler != null) handler(burst);
+                    if (handler != null) handler((byte[])burst.Clone());
                 }
             }
             catch (Exception ex)

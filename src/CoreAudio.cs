@@ -1,7 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Runtime.InteropServices;
-using Microsoft.Win32;
+
 
 namespace Hd820GameBridge {
  [ComImport, Guid("BCDE0395-E52F-467C-8E3D-C4579291692E")] internal class MMEnumerator {}
@@ -75,33 +75,13 @@ namespace Hd820GameBridge {
  }
  internal sealed class AudioEndpoint {
   public string Id,Name,Interface;
+  public string HardwareKey,DriverSection;
+  public int FormFactor=-1;
+  public string PortLabel {get{return Id!=null && Id.Length>9?Id.Substring(Id.Length-9,8).ToUpperInvariant():Id;}}
   public uint State;
   public bool DefaultConsole,DefaultMultimedia;
   public AudioFormat Mix;
-  public override string ToString(){return Name+"（"+Interface+"）"+(State==1?"":" [已停用/未连接]");}
- }
- internal static class AudioApi {
-  public static void Check(int hr,string action){if(hr<0)throw new COMException(action+"失败（0x"+unchecked((uint)hr).ToString("X8")+"）",hr);}
-  public static void Release(object obj){if(obj!=null && Marshal.IsComObject(obj))Marshal.ReleaseComObject(obj);}
-  public static T Activate<T>(IMMDevice d){Guid g=typeof(T).GUID;object o;Check(d.Activate(ref g,1,IntPtr.Zero,out o),"打开音频接口");return (T)o;}
-  public static T Service<T>(IAudioClient a){Guid g=typeof(T).GUID;object o;Check(a.GetService(ref g,out o),"打开音频缓冲接口");return (T)o;}
-  public static string DefaultId(int role){var e=(IMMEnumerator)new MMEnumerator();IMMDevice d=null;try{Check(e.GetDefaultAudioEndpoint(0,role,out d),"读取默认音频设备");string id;d.GetId(out id);return id;}finally{Release(d);Release(e);}}
-  public static IMMDevice Device(string id){var e=(IMMEnumerator)new MMEnumerator();try{IMMDevice d;Check(e.GetDevice(id,out d),"找到音频设备");return d;}finally{Release(e);}}
-  public static List<AudioEndpoint> Endpoints(){
-   var list=new List<AudioEndpoint>();var e=(IMMEnumerator)new MMEnumerator();IMMCollection c=null;var defaults=new string[2];
-   for(int role=0;role<2;role++){IMMDevice d=null;try{if(e.GetDefaultAudioEndpoint(0,role,out d)==0)d.GetId(out defaults[role]);}finally{Release(d);}}
-   try{Check(e.EnumAudioEndpoints(0,15,out c),"枚举音频设备");uint n;c.GetCount(out n);for(uint i=0;i<n;i++){
-    IMMDevice d=null;IAudioClient a=null;
-    try{c.Item(i,out d);var ep=new AudioEndpoint();d.GetId(out ep.Id);d.GetState(out ep.State);ep.DefaultConsole=ep.Id==defaults[0];ep.DefaultMultimedia=ep.Id==defaults[1];
-     string guid=ep.Id.Substring(ep.Id.LastIndexOf('.')+1);
-     using(var key=Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Microsoft\Windows\CurrentVersion\MMDevices\Audio\Render\"+guid+@"\Properties")){
-      ep.Name=key==null?ep.Id:Convert.ToString(key.GetValue("{a45c254e-df1c-4efd-8020-67d146a850e0},2",ep.Id));ep.Interface=key==null?"":Convert.ToString(key.GetValue("{b3f8fa53-0004-438e-9003-51a46e139bfc},6",""));
-     }
-     if(ep.State==1){try{a=Activate<IAudioClient>(d);IntPtr p;Check(a.GetMixFormat(out p),"读取音频格式");try{ep.Mix=AudioFormat.Read(p);}finally{Marshal.FreeCoTaskMem(p);}}catch(COMException){}}
-     list.Add(ep);
-    }finally{Release(a);Release(d);}
-   }}finally{Release(c);Release(e);}return list;
-  }
+  public override string ToString(){return Name+"（"+Interface+"）"+(State==1?"":" [已停用/未连接]")+(State==1 && FormFactor==8?"  ·  "+PortLabel:"");}
  }
  internal static class ChannelMapper {
   // Windows channel order follows ascending speaker mask bits. AC3 input order here is FL FR FC LFE BL BR.

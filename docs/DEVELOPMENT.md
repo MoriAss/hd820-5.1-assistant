@@ -36,7 +36,7 @@ python -m pip install -r .\tests\requirements.txt
 python .\tests\run_tests.py --ffmpeg C:\tools\ffmpeg\bin\ffmpeg.exe
 ```
 
-结果保存在忽略的`test-results`。同一套测试由Windows GitHub Actions运行，覆盖音频、UI、依赖检查和AC3编解码断言；UTF-8带/无BOM均核验实际六路内容。
+结果保存在忽略的`test-results`。本地运行的测试覆盖音频、UI、依赖检查和AC3编解码断言；UTF-8带/无BOM均核验实际六路内容。
 
 源码和程序包附MIT LICENSE与第三方说明。FFmpeg、Voicemeeter驱动另行安装；不能将离线通过当成USB、解码器或模拟输出连续的证明，见[调试记录](DEBUG-20261103.md)。
 
@@ -45,12 +45,12 @@ python .\tests\run_tests.py --ffmpeg C:\tools\ffmpeg\bin\ffmpeg.exe
 先构建，并对该EXE执行全部离线测试，再运行：
 
 ```powershell
-python tools/package_release.py --version 3.4.0 --build-dir ./dist --validation ./test-results/ci/summary.json
+python tools/package_release.py --version 3.5.0 --build-dir ./dist --validation ./test-results/ci/summary.json
 ```
 
 默认输出到 `release`。工具绑定测试时的EXE、源码、静音载体、测试定义和构建脚本，拒绝覆盖已有发布包。只收入程序、说明、许可与配图，排除个人设置、日志、路由快照和FFmpeg。ZIP内附 release-manifest.json 和各文件SHA256，同一组输入字节生成相同ZIP；这不表示不同机器重新编译的EXE必定相同。
 
-GitHub Actions执行同一打包命令，其可下载artifact也包含离线教程。
+GitHub Actions 在 Windows 环境执行构建、离线测试和打包。发布附件附带 SHA-256 校验文件，可用 PowerShell 的 `Get-FileHash -Algorithm SHA256` 核对下载内容。
 
 修改README后，可重建离线HTML：
 

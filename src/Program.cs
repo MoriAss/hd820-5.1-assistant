@@ -33,11 +33,11 @@ namespace Hd820GameBridge {
    if(saved==null || String.IsNullOrWhiteSpace(saved.SourceId) || String.IsNullOrWhiteSpace(saved.ConsoleId) || String.IsNullOrWhiteSpace(saved.MultimediaId))throw new InvalidOperationException("路由记录不完整，已保留原文件；请手动检查默认输出。");
    var messages=new List<string>();
    bool restoreConsole=AudioApi.DefaultId(0)==saved.SourceId,restoreMultimedia=AudioApi.DefaultId(1)==saved.SourceId;
-   if(restoreConsole){AudioPolicy.SetDefaultEndpoint(saved.ConsoleId,AudioPolicy.Role.Console);messages.Add("已恢复游戏默认输出");}
-   if(restoreMultimedia){AudioPolicy.SetDefaultEndpoint(saved.MultimediaId,AudioPolicy.Role.Multimedia);messages.Add("已恢复媒体默认输出");}
+   if(restoreConsole && saved.ConsoleId!=saved.SourceId){AudioPolicy.SetDefaultEndpoint(saved.ConsoleId,AudioPolicy.Role.Console);messages.Add("已恢复游戏默认输出");}
+   if(restoreMultimedia && saved.MultimediaId!=saved.SourceId){AudioPolicy.SetDefaultEndpoint(saved.MultimediaId,AudioPolicy.Role.Multimedia);messages.Add("已恢复媒体默认输出");}
    // Only revert roles we still own; preserve a device the user selected during the run.
    Directory.CreateDirectory(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"logs"));File.Move(PathName,Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"logs","routing-restored-"+DateTime.Now.ToString("yyyyMMdd-HHmmss-fff")+"-"+Guid.NewGuid().ToString("N")+".xml"));
-   return messages.Count==0?"当前默认设备已经由你另行选择，保持现状。":String.Join("；",messages.ToArray());
+   return messages.Count==0?"默认输出保持原有选择。":String.Join("；",messages.ToArray());
    }
   }
  }
@@ -102,7 +102,7 @@ namespace Hd820GameBridge {
    throw new ArgumentException("未知命令。");
   }
  }
- internal sealed class MainForm : Form {
+ internal sealed partial class MainForm : Form {
   readonly ModernCombo source=new ModernCombo(),output=new ModernCombo();
   readonly ModernButton start=new ModernButton(ModernButton.Kind.Primary),stop=new ModernButton(ModernButton.Kind.Default),test=new ModernButton(ModernButton.Kind.Ghost),refresh=new ModernButton(ModernButton.Kind.Ghost),restore=new ModernButton(ModernButton.Kind.Ghost);
   readonly ModernButton diagnose=new ModernButton(ModernButton.Kind.Ghost);
@@ -158,6 +158,7 @@ namespace Hd820GameBridge {
    // 卡片1：音频链路
    var linkCard=new CardPanel{Location=new Point(20,88),Size=new Size(ClientSize.Width-40,134),Anchor=AnchorStyles.Top|AnchorStyles.Left|AnchorStyles.Right,TitleText="音频链路"};
    int innerW=linkCard.ClientSize.Width-28;
+   linkCard.Controls.Add(new Label{Text="已用端口自动重连 · 新端口需确认",AutoSize=true,Location=new Point(132,12),Font=new Font(Font.FontFamily,8.5f),ForeColor=UiTheme.SecondaryText});
    startupToggle.Location=new Point(innerW-46,7);startupToggle.Anchor=AnchorStyles.Top|AnchorStyles.Right;linkCard.Controls.Add(startupToggle);
    startupCaption.Text="开机自启动";startupCaption.Font=new Font(Font.FontFamily,8.5f);startupCaption.ForeColor=UiTheme.SecondaryText;startupCaption.AutoSize=true;startupCaption.Location=new Point(innerW-112,12);startupCaption.Anchor=AnchorStyles.Top|AnchorStyles.Right;linkCard.Controls.Add(startupCaption);
    linkCard.Controls.Add(new Label{Text="游戏入口",AutoSize=true,Location=new Point(14,50)});
@@ -196,15 +197,17 @@ namespace Hd820GameBridge {
    log.Location=new Point(14,118);log.Size=new Size(logCard.ClientSize.Width-28,Math.Max(40,logCard.ClientSize.Height-118-14));log.Anchor=AnchorStyles.Top|AnchorStyles.Bottom|AnchorStyles.Left|AnchorStyles.Right;log.Multiline=true;log.ReadOnly=true;log.ScrollBars=ScrollBars.Vertical;log.BorderStyle=BorderStyle.None;log.BackColor=Color.FromArgb(248,250,253);log.ForeColor=Color.FromArgb(51,65,85);log.Font=new Font(Font.FontFamily,9f);log.TabStop=false;logCard.Controls.Add(log);
    content.Controls.Add(logCard);
    logPath=Path.Combine(Program.Root,"logs","session-"+DateTime.Now.ToString("yyyyMMdd-HHmmss")+".txt");
-   start.Click+=delegate{autoStartPending=false;StartBridge(false);};test.Click+=delegate{autoStartPending=false;StartBridge(true);};stop.Click+=delegate{autoStartPending=false;StopBridge();};refresh.Click+=delegate{RefreshDevices();};restore.Click+=delegate{try{AddLog(RoutingSnapshot.Restore());RefreshDevices();}catch(Exception e){AddLog(e.Message);}};
+   start.Click+=delegate{ManualStart(false);};test.Click+=delegate{ManualStart(true);};stop.Click+=delegate{ManualStop();};
+   refresh.Click+=delegate{RefreshSafely();};
+   restore.Click+=delegate{CancelWaiting();try{AddLog(RoutingSnapshot.Restore());RefreshDevices();}catch(Exception e){AddLog(e.Message);}};
    bassToggle.Checked=true;
    bassToggle.CheckedChanged+=delegate{bassLevel.Enabled=bassToggle.Checked;if(engine!=null)engine.BassEnabled=bassToggle.Checked && !testMode;SavePreferences();};
    latencyToggle.Checked=true;
    latencyToggle.CheckedChanged+=delegate{if(engine!=null)engine.LowLatencyEnabled=latencyToggle.Checked;SavePreferences();};
    RefreshStartupState();
-   ConfigureTray();LoadPreferences();
-   source.SelectedIndexChanged+=delegate{if(!loadingPreferences){SavePreferences();SetButtons();}};
-   output.SelectedIndexChanged+=delegate{if(!loadingPreferences){SavePreferences();SetButtons();}};
+   ConfigureTray();LoadPreferences();LoadPortHistory();
+   source.SelectedIndexChanged+=delegate{if(!loadingPreferences)SelectionEdited(false);};
+   output.SelectedIndexChanged+=delegate{if(!loadingPreferences)SelectionEdited(true);};
    try{if(File.Exists(RoutingSnapshot.PathName))AddLog("上次路由恢复："+RoutingSnapshot.Restore());RefreshDevices();}catch(Exception e){AddLog(e.Message);}
    FormClosing+=HandleClosing;FormClosed+=delegate{meterTimer.Stop();timer.Stop();lifecycleTimer.Stop();tray.Visible=false;tray.Dispose();trayMenu.Dispose();meterTimer.Dispose();timer.Dispose();lifecycleTimer.Dispose();if(startupWorker==null || !startupWorker.IsAlive)startupCancellation.Dispose();};
    meterTimer.Interval=50;meterTimer.Tick+=delegate{if(Visible && WindowState!=FormWindowState.Minimized)channelMeter.SetSnapshot(engine==null?null:engine.MeterSnapshot);};
@@ -218,14 +221,15 @@ namespace Hd820GameBridge {
     if(exitRequested){if(DateTime.UtcNow>=nextExitAttempt){nextExitAttempt=DateTime.UtcNow.AddSeconds(2);Close();}return;}
     if(exitRequest!=null && exitRequest.WaitOne(0)){RequestExit();return;}
     if(showRequest!=null && showRequest.WaitOne(0))ShowControlPanel();
-    TryAutoStart();UpdateTray();
+    CheckDeviceChange();TryAutoStart();UpdateTray();
    };lifecycleTimer.Start();
    timer.Interval=400;timer.Tick+=delegate{
     if(engine==null || busy)return;if(DateTime.UtcNow>=nextTelemetry){nextTelemetry=DateTime.UtcNow.AddMilliseconds(Visible && WindowState!=FormWindowState.Minimized?foregroundTelemetryMs:backgroundTelemetryMs);SaveTelemetry();}
-    if(engine.Error!=null){AddLog(engine.Error);tray.ShowBalloonTip(4000,"HD820 5.1 已停止",engine.Error,ToolTipIcon.Warning);StopBridge();return;}
-    if(testMode && (DateTime.Now-testStarted).TotalSeconds>=18){StopBridge();return;}
+    var issue=engine.CheckProgress();if(issue!=LinkIssue.None)engine.ReportStall(issue);
+    if(engine.Error!=null){HandleStreamFault();return;}
+    if(testMode && (DateTime.Now-testStarted).TotalSeconds>=18){ManualStop();return;}
     if(!Visible || WindowState==FormWindowState.Minimized)return;
-    status.Text=testMode?"正在测试："+engine.CurrentTestChannel:"游戏 5.1 正在运行";details.Text=engine.SourceFormat+"\r\n"+engine.BassInfo+"\r\n"+(engine.LowLatencyEnabled?"FPS模式":"标准模式")+"；播放排队均值 "+engine.MeanPaddingMs.ToString("F1")+"ms；欠载 "+engine.Underruns+"；丢包 "+engine.DroppedBursts+"；跳过PCM "+engine.DroppedInputFrames+"帧";
+    ShowStreamStatus();
    };SetButtons();
   }
   protected override void SetVisibleCore(bool value){if(value && startHidden && !restoringWindow){if(!IsHandleCreated)CreateHandle();value=false;}base.SetVisibleCore(value);}
@@ -276,11 +280,11 @@ namespace Hd820GameBridge {
   }
   void ConfigureTray(){
    trayMenu.Items.Add("打开控制面板",null,delegate{ShowControlPanel();});trayMenu.Items.Add(new ToolStripSeparator());
-   trayStart.Click+=delegate{autoStartPending=false;StartBridge(false);};trayStop.Click+=delegate{autoStartPending=false;StopBridge();};
+   trayStart.Click+=delegate{ManualStart(false);};trayStop.Click+=delegate{ManualStop();};
    trayMenu.Items.Add(trayStart);trayMenu.Items.Add(trayStop);trayMenu.Items.Add(new ToolStripSeparator());
    trayMenu.Items.Add("退出并恢复输出",null,delegate{RequestExit();});
    try{using(var appIcon=Icon.ExtractAssociatedIcon(Application.ExecutablePath)){ownedTrayIcon=appIcon!=null?new Icon(appIcon,appIcon.Width,appIcon.Height):null;tray.Icon=ownedTrayIcon??SystemIcons.Application;}}catch{tray.Icon=SystemIcons.Application;}
-   tray.Text="HD820 游戏5.1助手";tray.ContextMenuStrip=trayMenu;tray.DoubleClick+=delegate{ShowControlPanel();};tray.Visible=true;
+   tray.Text="HD820 游戏5.1助手";tray.ContextMenuStrip=trayMenu;tray.DoubleClick+=delegate{ShowControlPanel();};tray.BalloonTipClicked+=delegate{ShowControlPanel();};tray.Visible=true;
   }
   void HideToTray(){
    if(restoringWindow || hidingToTray || exitRequested || IsDisposed)return;
@@ -305,7 +309,7 @@ namespace Hd820GameBridge {
     // Later tray round trips keep the same handle and only change visibility.
     WindowState=FormWindowState.Normal;if(!ShowInTaskbar)ShowInTaskbar=true;startHidden=false;
     Show();ShowWindow(Handle,9);WindowState=FormWindowState.Normal;
-    RefreshStartupState();nextTelemetry=DateTime.MinValue;
+    RefreshStartupState();nextTelemetry=DateTime.MinValue;if(!busy && engine==null)RefreshSafely();
     meterTimer.Enabled=Visible;if(Visible)channelMeter.SetSnapshot(engine==null?null:engine.MeterSnapshot);
     Activate();BringToFront();
    }finally{restoringWindow=false;}
@@ -313,11 +317,14 @@ namespace Hd820GameBridge {
   void UpdateTray(){string text=exitRequested?"HD820 游戏5.1 · 正在退出":engine!=null?(engine.Running?"HD820 游戏5.1 · 正在运行":"HD820 游戏5.1 · 输出待释放"):busy?"HD820 游戏5.1 · 正在连接":autoStartPending?"HD820 游戏5.1 · 等待设备":"HD820 游戏5.1 · 已停止";if(tray.Text!=text)tray.Text=text;}
   void UpdatePill(){
    string text;Color dot,bg,fg;
-   if(engine!=null){
+   if(stoppingBridge){text="正在释放";dot=UiTheme.Amber;bg=UiTheme.AmberBack;fg=UiTheme.Amber;}
+   else if(engine!=null && !engine.Running){text="待释放";dot=UiTheme.Red;bg=UiTheme.RedBack;fg=UiTheme.Red;}
+   else if(engine!=null){
     if(testMode){text="正在测试";dot=UiTheme.Accent;bg=UiTheme.BlueBack;fg=UiTheme.Accent;}
     else{text="正在运行";dot=UiTheme.Green;bg=UiTheme.GreenBack;fg=UiTheme.Green;}
    }else if(busy){text="正在连接";dot=UiTheme.Amber;bg=UiTheme.AmberBack;fg=UiTheme.Amber;}
-   else if(autoStartPending){text="等待设备";dot=UiTheme.Amber;bg=UiTheme.AmberBack;fg=UiTheme.Amber;}
+   else if(proposedOutput!=null){text="待确认";dot=UiTheme.Amber;bg=UiTheme.AmberBack;fg=UiTheme.Amber;}
+   else if(autoStartPending){text=recovering?"重连中":"等待设备";dot=UiTheme.Amber;bg=UiTheme.AmberBack;fg=UiTheme.Amber;}
    else if(errorState){text="异常";dot=UiTheme.Red;bg=UiTheme.RedBack;fg=UiTheme.Red;}
    else{text="就绪";dot=UiTheme.Gray;bg=UiTheme.GrayBack;fg=UiTheme.Gray;}
    pill.SetState(text,dot,bg,fg);
@@ -348,18 +355,17 @@ namespace Hd820GameBridge {
    bool cancelled;
    lock(lifecycleGate){cancelled=exitRequested || !Object.ReferenceEquals(pendingEngine,created);if(!cancelled){pendingEngine=null;engine=created;}}
    if(cancelled){CleanupPendingEngine();busy=false;if(!IsDisposed)Close();return;}
-   autoStartPending=false;errorState=false;engine.Gain=gain.Value/100f;engine.BassEnabled=bassToggle.Checked && !testing;engine.BassLevel=bassLevel.Value/100f;engine.LowLatencyEnabled=latencyToggle.Checked;testStarted=DateTime.Now;busy=false;timer.Start();SetButtons();SavePreferences();AddLog(testing?"测试顺序：左前 → 右前 → 中置 → 低音 → 左环绕 → 右环绕，每路3秒。":"已启动。关闭窗口仍继续5.1；右键托盘可退出并恢复输出。");
-  }
-  void TryAutoStart(){
-   if(!autoStartPending || exitRequested || busy || engine!=null || DateTime.UtcNow<nextAutoStart)return;
-   if(DateTime.UtcNow>=autoStartDeadline){autoStartPending=false;errorState=true;status.Text="自动启动未完成，请检查HD820连接";AddLog(status.Text);SetButtons();tray.ShowBalloonTip(5000,"HD820 5.1 未启动","请接好HD820，双击托盘后手动启动。",ToolTipIcon.Warning);return;}
-   nextAutoStart=DateTime.UtcNow.AddSeconds(5);
-   try{RefreshDevices();if(source.SelectedItem==null || output.SelectedItem==null){status.Text="等待HD820和5.1入口就绪…";SetButtons();return;}StartBridge(false);}catch(Exception error){AddLog("自动启动等待："+error.Message);}
+   if(cancelConnecting || startupCancellation.WaitOne(0)){
+    cancelConnecting=false;busy=false;CancelWaiting();BeginRelease(false);return;
+   }
+   if(recovering){successfulRecoveries++;AddLog("5.1 已自动恢复，本次运行累计恢复 "+successfulRecoveries+" 次。");}
+   ConfirmWorkingPort(created);CancelWaiting();nextTelemetry=DateTime.MinValue;
+   errorState=false;engine.Gain=gain.Value/100f;engine.BassEnabled=bassToggle.Checked && !testing;engine.BassLevel=bassLevel.Value/100f;engine.LowLatencyEnabled=latencyToggle.Checked;testStarted=DateTime.Now;busy=false;timer.Start();SetButtons();SavePreferences();FlushPreferences();AddLog(testing?"测试顺序：左前 → 右前 → 中置 → 低音 → 左环绕 → 右环绕，每路3秒。":"已启动。关闭窗口仍继续5.1；右键托盘可退出并恢复输出。");
   }
   void SavePreferences(){if(loadingPreferences)return;var input=source.SelectedItem as AudioEndpoint;var destination=output.SelectedItem as AudioEndpoint;if(input!=null)preferredSource=input.Id;if(destination!=null)preferredOutput=destination.Id;preferencesDirty=true;preferencesWriteDue=DateTime.UtcNow.AddMilliseconds(500);}
   void FlushPreferences(){
    if(!preferencesDirty || loadingPreferences)return;
-   try{RuntimeConfig.SavePreferences(Program.Root,new[]{bassToggle.Checked?"1":"0",bassLevel.Value.ToString(),latencyToggle.Checked?"1":"0",gain.Value.ToString(),preferredSource??"",preferredOutput??""});preferencesDirty=false;if(preferencesWriteError!=null)AddLog("设置已成功保存。");preferencesWriteError=null;}
+   try{RuntimeConfig.SavePreferences(Program.Root,new[]{bassToggle.Checked?"1":"0",bassLevel.Value.ToString(),latencyToggle.Checked?"1":"0",gain.Value.ToString(),preferredSource??"",confirmedOutput??""});preferencesDirty=false;if(preferencesWriteError!=null)AddLog("设置已成功保存。");preferencesWriteError=null;}
    catch(Exception error){if(preferencesWriteError!=error.Message)AddLog("设置尚未保存，保留上次文件并稍后重试："+error.Message);preferencesWriteError=error.Message;preferencesWriteDue=DateTime.UtcNow.AddSeconds(5);}
   }
   void LoadPreferences(){loadingPreferences=true;try{string warning;var lines=RuntimeConfig.Preferences(Program.Root,out warning);if(warning!=null)AddLog(warning);int value;if(lines.Length>=2 && Int32.TryParse(lines[1],out value)){bassLevel.Value=value;bassLabel.Text="补充低音："+bassLevel.Value+"%";}if(lines.Length>0)bassToggle.Checked=lines[0]=="1";if(lines.Length>=3)latencyToggle.Checked=lines[2]=="1";if(lines.Length>=4 && Int32.TryParse(lines[3],out value)){gain.Value=value;gainLabel.Text="游戏音量："+gain.Value+"%";}if(lines.Length>=6){preferredSource=lines[4];preferredOutput=lines[5];}}
@@ -408,30 +414,6 @@ namespace Hd820GameBridge {
     }
     File.AppendAllText(logPath,text.ToString(),Encoding.UTF8);
    }catch{}
-  }
-  void RefreshDevices(){
-   if(engine!=null || busy)return;var endpoints=AudioApi.Endpoints();
-   var selectedSource=RuntimeConfig.Select(endpoints,true,preferredSource);var selectedOutput=RuntimeConfig.Select(endpoints,false,preferredOutput);
-   bool wasLoading=loadingPreferences;loadingPreferences=true;
-   try{source.SelectedIndex=output.SelectedIndex=-1;source.Items.Clear();output.Items.Clear();foreach(var endpoint in endpoints.Where(RuntimeConfig.IsSource))source.Items.Add(endpoint);foreach(var endpoint in endpoints.Where(RuntimeConfig.IsOutput))output.Items.Add(endpoint);source.SelectedIndex=selectedSource==null?-1:source.Items.IndexOf(selectedSource);output.SelectedIndex=selectedOutput==null?-1:output.Items.IndexOf(selectedOutput);}
-   finally{loadingPreferences=wasLoading;}
-   SetButtons();
-  }
-  void SetButtons(){bool running=engine!=null;source.Enabled=output.Enabled=!busy && !running;start.Enabled=test.Enabled=!busy && !diagnosticBusy && !running && !exitRequested && source.SelectedItem!=null && output.SelectedItem!=null;stop.Enabled=!busy && running;refresh.Enabled=restore.Enabled=!busy && !diagnosticBusy && !running;diagnose.Enabled=!busy && !diagnosticBusy && !exitRequested;startupToggle.Enabled=startupStateKnown && !busy && !exitRequested;trayStart.Enabled=start.Enabled;trayStop.Enabled=stop.Enabled;UpdateTray();UpdatePill();}
-  void StartBridge(bool testing){
-   if(busy || engine!=null || exitRequested)return;
-   var input=(AudioEndpoint)source.SelectedItem;var destination=(AudioEndpoint)output.SelectedItem;if(input==null || destination==null)return;
-   string ffmpeg;byte[] silence;
-   try{ffmpeg=Program.Ffmpeg;silence=Program.Silence;BridgeEngine.ValidateBurst(silence);}
-   catch(Exception error){autoStartPending=false;errorState=true;status.Text="无法启动，请运行无声检查";AddLog(error.Message);SetButtons();return;}
-   startupCancellation.Reset();busy=true;testMode=testing;errorState=false;SetButtons();status.Text="正在连接…";float level=gain.Value/100f;bool enableBass=bassToggle.Checked && !testing;float subLevel=bassLevel.Value/100f;bool lowLatency=latencyToggle.Checked;
-   var worker=new Thread(delegate(){BridgeEngine created=null;try{
-    created=new BridgeEngine(input.Id,destination.Id,ffmpeg,silence,testing);lock(lifecycleGate){if(exitRequested)throw new OperationCanceledException("助手正在退出，已取消启动。");pendingEngine=created;}created.Gain=level;created.BassEnabled=enableBass;created.BassLevel=subLevel;created.LowLatencyEnabled=lowLatency;created.Log+=AddLog;created.Start(startupCancellation);AddLog(testing?"逐声道测试保留独立输出，不混入补充低音。":created.BassInfo);
-    lock(lifecycleGate){if(exitRequested)throw new OperationCanceledException("助手正在退出，已取消启动。");if(!testing){RoutingSnapshot.Save(input.Id);AudioPolicy.SetDefaultEndpoint(input.Id,AudioPolicy.Role.Console);AudioPolicy.SetDefaultEndpoint(input.Id,AudioPolicy.Role.Multimedia);AddLog("已将游戏和媒体默认入口切换到5.1虚拟设备；停止时恢复。");}}
-    BeginInvoke((Action)delegate{FinishStarted(created,testing);});
-   }catch(Exception e){BridgeEngine retained=null;if(created!=null)try{created.Dispose();}catch(Exception stopError){retained=created;AddLog(stopError.Message);}lock(lifecycleGate){if(Object.ReferenceEquals(pendingEngine,created))pendingEngine=retained;try{AddLog(RoutingSnapshot.Restore());}catch(Exception restoreError){AddLog("恢复失败："+restoreError.Message);}}AddLog(e.Message);try{BeginInvoke((Action)delegate{if(exitRequested){CleanupPendingEngine();busy=false;Close();return;}lock(lifecycleGate){engine=retained;pendingEngine=null;}if(retained!=null)autoStartPending=false;busy=false;errorState=true;status.Text=retained==null?"未启动："+e.Message:"驱动未释放，请退出助手后重开";SetButtons();});}catch(InvalidOperationException){}}
-   });worker.IsBackground=true;worker.SetApartmentState(ApartmentState.STA);startupWorker=worker;
-   try{worker.Start();}catch(Exception error){busy=false;autoStartPending=false;errorState=true;status.Text="未能创建启动线程";AddLog(error.Message);SetButtons();}
   }
   void StopBridge(){
    if(stoppingBridge || (busy && !exitRequested))return;

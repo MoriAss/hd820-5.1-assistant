@@ -357,6 +357,7 @@ namespace Hd820GameBridge {
   string placeholder="请选择…";
   internal event EventHandler SelectedIndexChanged;
   internal List<object> Items { get{return items;} }
+  internal bool PopupOpen { get{return popup!=null && !popup.IsDisposed;} }
   internal int SelectedIndex { get{return selected;} set{SelectIndex(value);} }
   internal object SelectedItem { get{return selected>=0&&selected<items.Count?items[selected]:null;} }
   internal string PlaceholderText { get{return placeholder;} set{placeholder=value==null?"":value;Invalidate();} }
@@ -415,7 +416,7 @@ namespace Hd820GameBridge {
    Color border=!Enabled?UiTheme.Track:((hover||Focused)?UiTheme.Accent:UiTheme.Border);
    using(var pen=new Pen(border,1f))using(var path=UiTheme.Rounded(rect,9))g.DrawPath(pen,path);
    string text=SelectedItem!=null?SelectedItem.ToString():placeholder;
-   Color textColor=Enabled?(SelectedItem!=null?UiTheme.PrimaryText:UiTheme.MutedText):UiTheme.MutedText;
+   Color textColor=SelectedItem!=null && Enabled?UiTheme.PrimaryText:UiTheme.SecondaryText;
    TextRenderer.DrawText(g,text,Font,new Rectangle(12,0,Width-40,Height),textColor,
     TextFormatFlags.VerticalCenter|TextFormatFlags.SingleLine|TextFormatFlags.EndEllipsis|TextFormatFlags.NoPadding);
    int cy=Height/2;
