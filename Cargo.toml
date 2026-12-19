@@ -1,0 +1,26 @@
+[package]
+name = "hd820"
+version = "4.1.0-preview.1"
+edition = "2021"
+license = "MIT"
+publish = false
+
+[dependencies]
+windows = {version="0.62.2",features=["Win32_System_TaskScheduler","Win32_System_Com","Win32_System_Variant","Win32_System_Ole"]}
+hd820-audio = { path = "crates/audio" }
+hd820-ui = { path = "crates/ui" }
+hd820-wasapi = { path = "crates/wasapi" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+windows-sys = { version = "0.61", features = [
+ "Win32_Foundation", "Win32_System_Threading","Win32_Security","Win32_Security_Authorization","Win32_UI_WindowsAndMessaging","Win32_System_SystemInformation"
+] }
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = "symbols"
+
+[workspace]
+resolver = "2"
+members = ["crates/audio", "crates/ui", "crates/wasapi"]

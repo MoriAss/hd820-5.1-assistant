@@ -1,51 +1,66 @@
-name: Windows offline regression
+name: Rust preview · Windows x64
 on:
   push:
+    branches: [rust-preview]
   pull_request:
-  workflow_dispatch:
+    branches: [rust-preview]
+
 permissions:
   contents: read
-concurrency:
-  group: windows-${{ github.ref }}
-  cancel-in-progress: true
+
 jobs:
-  test:
+  windows:
     runs-on: windows-latest
     timeout-minutes: 20
+    defaults:
+      run:
+        shell: pwsh
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - name: Test dependencies
-        shell: pwsh
+      - name: Prepare Rust and FFmpeg
         run: |
-          python -m pip install -r tests/requirements.txt
-          if ($LASTEXITCODE -ne 0) { throw 'Python dependencies failed' }
-          if (-not (Get-Command ffmpeg -ErrorAction SilentlyContinue)) {
+          rustup toolchain install stable --profile minimal --component rustfmt,clippy
+          if ($LASTEXITCODE) { throw 'Rust toolchain installation failed' }
+          rustup default stable
+          if ($LASTEXITCODE) { throw 'Unable to select stable Rust' }
+          rustc -Vv
+          if (-not (Get-Command ffmpeg.exe -ErrorAction SilentlyContinue)) {
             choco install ffmpeg --yes --no-progress
-            if ($LASTEXITCODE -ne 0) { throw 'FFmpeg installation failed' }
+            if ($LASTEXITCODE) { throw 'FFmpeg installation failed' }
           }
-      - name: Build
-        shell: powershell
-        run: ./build.ps1 -OutputRoot ./dist
-      - name: Offline tests
-        shell: pwsh
+          $encoder = (Get-Command ffmpeg.exe -ErrorAction Stop).Source
+          "HD820_FFMPEG=$encoder" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
+          & $encoder -version
+      - name: Check formatting and lint all targets
         run: |
-          python tests/run_tests.py --assembly './dist/HD820游戏5.1助手.exe' --output ./test-results/ci
-          if ($LASTEXITCODE -ne 0) { throw 'Regression suite failed' }
-      - name: Package tested portable release
-        shell: pwsh
+          cargo fmt --all -- --check
+          if ($LASTEXITCODE) { throw 'Formatting check failed' }
+          cargo clippy --locked --workspace --all-targets -- -D warnings
+      - name: Test without audio hardware
         run: |
-          $version = (Get-Item './dist/HD820游戏5.1助手.exe').VersionInfo.FileVersion -replace '\.0$',''
-          python tools/package_release.py --version $version --validation ./test-results/ci/summary.json
-          if ($LASTEXITCODE -ne 0) { throw 'Verified packaging failed' }
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: offline-test-results
-          path: test-results/ci/
-      - uses: actions/upload-artifact@v4
-        with:
-          name: hd820-5.1-assistant-windows-x64
-          path: release/
+          cargo test --locked --workspace -- --test-threads=1
+          if ($LASTEXITCODE) { throw 'Workspace tests failed' }
+          cargo test --locked -p hd820-audio --test ffmpeg -- --ignored --test-threads=1
+          if ($LASTEXITCODE) { throw 'FFmpeg tests failed' }
+          cargo test --locked -p hd820 --bin hd820 -- --ignored --skip virtual_capture --test-threads=1
+      - name: Build Windows release and verify six channels offline
+        run: |
+          cargo build --locked --release -p hd820
+          if ($LASTEXITCODE) { throw 'Build failed' }
+          $dir = New-Item -ItemType Directory -Path ./outputs
+          $exe = Join-Path $dir.FullName 'HD820-Rust.exe'
+          Copy-Item -LiteralPath ./target/release/hd820.exe -Destination $exe
+          python tools/stamp.py $exe
+          if ($LASTEXITCODE) { throw 'Resource verification failed' }
+          Set-Content -LiteralPath ./outputs/ffmpeg-path.txt -Value $env:HD820_FFMPEG -Encoding utf8
+          $p = Start-Process -FilePath $exe -ArgumentList '--verify-offline' -WindowStyle Hidden -Wait -PassThru
+          if ($p.ExitCode) {
+            Get-Content ./outputs/logs/last-error.txt -ErrorAction Continue
+            throw 'Offline AC3 encode failed'
+          }
+          python tools/check_channels.py $env:HD820_FFMPEG ./outputs/logs/offline.spdif
