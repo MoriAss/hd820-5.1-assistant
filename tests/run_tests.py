@@ -7,6 +7,7 @@ import argparse
 import datetime as dt
 import hashlib
 import json
+import math
 import os
 from pathlib import Path
 import re
@@ -103,6 +104,33 @@ def bursts(path):
         assert bits == rates[size_code//2] * 4 * 8, 'AC3 header/carrier payload mismatch at byte %d' % pos
         assert not any(data[pos+8+bits//8:pos+6144]), 'nonzero carrier padding at byte %d' % pos
     return len(data) // 6144
+
+def drop_reference(ffmpeg, packets):
+    """Bypass the bridge and encode the exact repeated six-channel test tone."""
+    if not 1 <= packets <= 120:
+        raise ValueError('Unexpected count of complete tone packets')
+    packet = np.array([[.01 * math.sin(2 * math.pi * f * frame / 48000)
+                        for f in (125, 250, 375, 62.5, 500, 625)]
+                       for frame in range(1536)], dtype='<f4').tobytes()
+    args = ('-hide_banner -xerror -loglevel warning -nostats -probesize 32 -analyzeduration 0 '
+            '-f f32le -ar 48000 -ac 6 -channel_layout 5.1 -blocksize 36864 -i pipe:0 '
+            '-map 0:a:0 -c:a ac3 -b:a 640k -ar 48000 -ac 6 -flush_packets 1 -f spdif pipe:1')
+    ref = run([ffmpeg, *args.split()], input=packet * packets)
+    if ref.stderr or len(ref.stdout) % 6144:
+        raise AssertionError('Invalid reference carrier: ' + text_output(ref.stderr))
+    return ref.stdout
+
+def verify_drop_reference(ffmpeg, output, flush_bursts):
+    counts = json.loads((output / 'EncoderDropHarness.txt').read_text(encoding='utf-8'))
+    packets, partial = divmod(counts['liveWrittenFrames'], 1536)
+    if partial or counts['referenceFlushBursts'] != flush_bursts:
+        raise AssertionError('Encoder input or EOF accounting mismatch')
+    expected = drop_reference(ffmpeg, packets)
+    actual = output / 'drop.spdif'
+    if bursts(actual) != packets + flush_bursts or actual.read_bytes() != expected:
+        raise AssertionError('Dropped-stream carrier differs from independent FFmpeg output')
+    return {'inputPackets': packets, 'eofBursts': flush_bursts,
+            'verifiedCarrierSha256': hashlib.sha256(expected).hexdigest()}
 
 def decode(ffmpeg, path):
     bursts(path)
@@ -235,13 +263,18 @@ def main():
         report['sourceHashes'] = {str(s.relative_to(ROOT)).replace('\\','/'): hashlib.sha256(s.read_bytes()).hexdigest() for s in SOURCES}
         bound_inputs = [ROOT/'build.ps1', SRC/'encoder/silence-ac3-640k.spdif'] + [s for s in TESTS.rglob('*') if s.is_file() and s.suffix in {'.cs','.py','.json','.txt'}]
         report['validationInputHashes'] = {s.relative_to(ROOT).as_posix(): hashlib.sha256(s.read_bytes()).hexdigest() for s in bound_inputs}
+        # FFmpeg 9.1 can emit one final AC3 burst even for frame-aligned PCM.
+        # Calibrate independently, then compare the *entire* carrier byte for byte.
+        flush_bursts = len(drop_reference(ffmpeg, 3)) // 6144 - 3
+        if flush_bursts not in (0, 1):
+            raise AssertionError('Unexpected FFmpeg AC3 flush behavior')
         cases = [
             ('ChannelMapperHarness', 'Hd820GameBridge.ChannelMapperHarness', []),
             ('ClockSynchronizerHarness', 'ClockSynchronizerHarness', []),
             ('MeterHarness', 'MeterHarness', []),
             ('EncoderHarness', 'EncoderHarness', [ffmpeg,output/'channels.spdif']),
             ('BassManagerHarness', 'BassManagerHarness', [ffmpeg,output/'bass.spdif']),
-            ('EncoderDropHarness', 'EncoderDropHarness', [ffmpeg,output/'drop.spdif']),
+            ('EncoderDropHarness', 'EncoderDropHarness', [ffmpeg,output/'drop.spdif',flush_bursts]),
             ('EncoderLifecycleHarness', 'EncoderLifecycleHarness', [ffmpeg]),
             ('StopAndCarrierHarness', 'StopAndCarrierHarness', [assembly,output/'carrier.json']),
             ('TrayRestoreHarness', 'TrayRestoreHarness', [assembly,output/'tray-restore.json']),
@@ -271,6 +304,8 @@ def main():
             run([CSC,'/nologo','/optimize+','/platform:x64','/target:exe','/langversion:5','/codepage:65001',
                  '/main:'+entry,'/out:'+str(exe), *('/r:'+r+'.dll' for r in REFS), *inputs, fixture])
             run_fixture(Path(file).stem, exe, args, fixture_output, output)
+            if entry == 'EncoderDropHarness':
+                report['dropReference'] = verify_drop_reference(ffmpeg, output, flush_bursts)
             report['tests'].append({'name':Path(file).stem, 'status':'passed', 'seconds':round(time.monotonic()-started,3)})
             print('PASS '+Path(file).stem, flush=True)
         report['roundtrip'] = roundtrip(ffmpeg, output)

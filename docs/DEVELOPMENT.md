@@ -38,6 +38,8 @@ python .\tests\run_tests.py --ffmpeg C:\tools\ffmpeg\bin\ffmpeg.exe
 
 结果保存在忽略的`test-results`。本地运行的测试覆盖音频、UI、依赖检查和AC3编解码断言；UTF-8带/无BOM均核验实际六路内容。
 
+丢包测试会先独立运行同一份 FFmpeg，测量输入结束时的 AC3 尾包数量。部分 FFmpeg 9.1 构建在输入恰好按 1536 帧对齐时仍会多输出一个尾包。测试按实际写入的完整音频帧重新编码，逐字节比对全部输出，同时检查队列容量、帧数和声道内容。
+
 源码和程序包附MIT LICENSE与第三方说明。FFmpeg、Voicemeeter驱动另行安装；不能将离线通过当成USB、解码器或模拟输出连续的证明，见[调试记录](DEBUG-20261103.md)。
 
 ## 生成可下载程序包

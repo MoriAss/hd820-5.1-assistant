@@ -28,7 +28,10 @@ internal static class EncoderDropHarness
     }
     static int Main(string[] args)
     {
-        if (args.Length != 2) return 2;
+        // The runner measures this encoder's EOF behavior with a separate pipe.
+        // Some AC3 builds flush the delayed final 256 samples in one more burst.
+        int flushBursts;
+        if (args.Length != 3 || !int.TryParse(args[2], out flushBursts) || (flushBursts != 0 && flushBursts != 1)) return 2;
         const int cap = 73728; // 64 ms / 3072 complete six-channel frames.
         using (var strict = new RealtimeAc3Encoder(args[0], 640, 64))
         {
@@ -109,7 +112,9 @@ internal static class EncoderDropHarness
             bursts = encoder.BurstsProduced;
             maximum = encoder.MaxQueuedInputBytes;
             Require(liveDropped > 0 && liveDropped + written == 120 * 1536, "Live accepted/dropped accounting");
-            Require(written == bursts * 1536 && maximum <= cap && encoder.InFlightInputFrames == 0, "Live frame/cap/inflight alignment");
+            Require(written > 0 && written == (bursts - flushBursts) * 1536, "Live frame/flush alignment");
+            Require(file.Length == bursts * RealtimeAc3Encoder.BurstBytes, "Live carrier byte count");
+            Require(maximum <= cap && encoder.InFlightInputFrames == 0, "Live cap/inflight alignment");
             encoder.Stop();
             Require(!encoder.TryWritePcmBytes(new byte[24], 0, 24), "Stopped drop encoder accepted data");
         }
@@ -117,7 +122,7 @@ internal static class EncoderDropHarness
             ",\"defaultStrictModePreserved\":true,\"dropsOldestPacket\":true,\"oversizedRetainsNewestAlignedTail\":true," +
             "\"fixtureDroppedFrames\":" + fixtureDropped + ",\"partialFrameRejected\":true,\"stopRejectsWithoutCountersChanging\":true," +
             "\"queueOperationsDoNotFireEvents\":true,\"liveDroppedFrames\":" + liveDropped + ",\"liveWrittenFrames\":" + written +
-            ",\"liveEncodedBursts\":" + bursts + ",\"liveMaximumQueueBytes\":" + maximum + "}");
+            ",\"liveEncodedBursts\":" + bursts + ",\"referenceFlushBursts\":" + flushBursts + ",\"liveMaximumQueueBytes\":" + maximum + "}");
         return 0;
     }
 }
